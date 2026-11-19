@@ -132,4 +132,107 @@ const login = async (req, res) => {
     }
 };
 
-module.exports = { signup, login };
+// Get Current User Profile
+const getMe = async (req, res) => {
+    try {
+        const user = await User.findById(req.user.id).select("-password");
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found"
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            message: "User profile retrieved successfully",
+            user
+        });
+
+    } catch (error) {
+        console.log("GET PROFILE ERROR:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Server error"
+        });
+    }
+};
+
+// Update User Profile
+const updateProfile = async (req, res) => {
+    try {
+        const {
+            firstName,
+            lastName,
+            email,
+            phone,
+            gender,
+            birthdate
+        } = req.body;
+
+        const allowedFields = {
+            firstName,
+            lastName,
+            email,
+            phone,
+            gender,
+            birthdate
+        };
+
+        const updates = {};
+
+        Object.keys(allowedFields).forEach((key) => {
+            if (allowedFields[key] !== undefined) {
+                updates[key] = allowedFields[key];
+            }
+        });
+
+        if (Object.keys(updates).length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "No valid fields provided for update"
+            });
+        }
+
+        const user = await User.findByIdAndUpdate(
+            req.user.id,
+            updates,
+            {
+                new: true,
+                runValidators: true
+            }
+        ).select("-password");
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found"
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            message: "Profile updated successfully",
+            user
+        });
+
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(400).json({
+                success: false,
+                message: "Email already exists"
+            });
+        }
+
+        console.log("UPDATE PROFILE ERROR:", error.message);
+
+        res.status(500).json({
+            success: false,
+            message: "Server error"
+        });
+    }
+};
+
+module.exports = { signup, login, getMe, updateProfile };

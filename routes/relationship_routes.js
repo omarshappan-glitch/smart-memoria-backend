@@ -6,21 +6,26 @@ const {
     sendRequest,
     getRequests,
     updateRequestStatus,
-    getMyPatients
+    getMyPatients,
+    generatePairingCode,
+    usePairingCode
 } = require("../controllers/relationship_controller");
 
 const authMiddleware = require("../middleware/auth_middleware");
 
-// Send relationship request
+// Generate pairing code for patient
+router.post("/generate-code", authMiddleware, generatePairingCode);
+
+// Use pairing code by caregiver
+router.post("/use-code", authMiddleware, usePairingCode);
+
+// Old relationship routes
 router.post("/request", authMiddleware, sendRequest);
 
-// Get pending requests for patient
 router.get("/requests", authMiddleware, getRequests);
 
-// Accept or reject relationship request
 router.patch("/requests/:requestId", authMiddleware, updateRequestStatus);
 
-// Get accepted patients for caregiver
 router.get("/my-patients", authMiddleware, getMyPatients);
 
 module.exports = router;

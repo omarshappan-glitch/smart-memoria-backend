@@ -37,7 +37,22 @@ const userSchema = new mongoose.Schema({
         type: String,
         enum: ['patient', 'caregiver'],
         required: true
+    },
+
+    // Pairing Code
+    pairingCode: {
+        type: String,
+        default: null
+    },
+    pairingCodeExpiresAt: {
+        type: Date,
+        default: null
+    },
+    pairingCodeUsed: {
+        type: Boolean,
+        default: false
     }
+
 }, {
     timestamps: true
 });

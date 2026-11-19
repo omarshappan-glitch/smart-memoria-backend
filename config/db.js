@@ -5,7 +5,9 @@ const connectDB = async () => {
     try {
         const mongoURI = process.env.MONGO_URI;
 
-        await mongoose.connect(mongoURI);
+        await mongoose.connect(mongoURI, {
+            retryWrites: false
+        });
 
         console.log("Connected to MongoDB:", mongoose.connection.host);
     } catch (error) {

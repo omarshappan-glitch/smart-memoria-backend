@@ -51,6 +51,32 @@ const userSchema = new mongoose.Schema({
     pairingCodeUsed: {
         type: Boolean,
         default: false
+    },
+
+    // Forgot Password
+    resetPasswordOTP: {
+        type: String,
+        default: null
+    },
+    resetPasswordOTPExpiresAt: {
+        type: Date,
+        default: null
+    },
+    resetPasswordOTPAttempts: {
+        type: Number,
+        default: 0
+    },
+    resetPasswordLastSentAt: {
+        type: Date,
+        default: null
+    },
+    resetPasswordVerifiedToken: {
+        type: String,
+        default: null
+    },
+    resetPasswordVerifiedTokenExpiresAt: {
+        type: Date,
+        default: null
     }
 
 }, {

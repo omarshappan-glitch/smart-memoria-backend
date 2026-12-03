@@ -3,6 +3,16 @@ const Relationship = require("../models/relationship");
 const User = require("../models/user");
 const mongoose = require("mongoose");
 
+const allowedRelationshipTypes = [
+    "Daughter",
+    "Son",
+    "Spouse",
+    "Sibling",
+    "Grandchild",
+    "Friend",
+    "Other"
+];
+
 // Generate Pairing Code for Patient
 const generatePairingCode = async (req, res) => {
     try {
@@ -10,6 +20,15 @@ const generatePairingCode = async (req, res) => {
             return res.status(403).json({
                 success: false,
                 message: "Only patients can generate pairing codes"
+            });
+        }
+
+        const { relationshipType } = req.body;
+
+        if (!allowedRelationshipTypes.includes(relationshipType)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid relationship type"
             });
         }
 
@@ -25,7 +44,8 @@ const generatePairingCode = async (req, res) => {
                 $set: {
                     pairingCode: code,
                     pairingCodeExpiresAt: expiresAt,
-                    pairingCodeUsed: false
+                    pairingCodeUsed: false,
+                    pairingCodeRelationshipType: relationshipType
                 }
             },
             { returnDocument: "after" }
@@ -42,6 +62,7 @@ const generatePairingCode = async (req, res) => {
             success: true,
             message: "Pairing code generated successfully",
             pairingCode: code,
+            relationshipType: patient.pairingCodeRelationshipType,
             expiresAt
         });
 
@@ -74,7 +95,6 @@ const usePairingCode = async (req, res) => {
             });
         }
 
-        // Find patient using the pairing code
         const patient = await User.findOne({
             pairingCode,
             role: "patient",
@@ -89,7 +109,6 @@ const usePairingCode = async (req, res) => {
             });
         }
 
-        // Check for an existing relationship
         const existingRequest = await Relationship.findOne({
             patientId: patient._id,
             caregiverId: req.user.id
@@ -102,7 +121,8 @@ const usePairingCode = async (req, res) => {
             });
         }
 
-        // Atomically consume the pairing code
+        const relationshipType = patient.pairingCodeRelationshipType;
+
         const consumedPatient = await User.findOneAndUpdate(
             {
                 _id: patient._id,
@@ -114,7 +134,8 @@ const usePairingCode = async (req, res) => {
                 $set: {
                     pairingCodeUsed: true,
                     pairingCode: null,
-                    pairingCodeExpiresAt: null
+                    pairingCodeExpiresAt: null,
+                    pairingCodeRelationshipType: null
                 }
             },
             {
@@ -129,10 +150,10 @@ const usePairingCode = async (req, res) => {
             });
         }
 
-        // Create pending relationship request
         const newRequest = new Relationship({
             patientId: consumedPatient._id,
             caregiverId: req.user.id,
+            relationshipType,
             status: "pending"
         });
 
@@ -298,6 +319,22 @@ const updateRequestStatus = async (req, res) => {
         request.status = status;
         await request.save();
 
+        // Set first accepted caregiver as primary caregiver
+        if (status === "accepted") {
+            await User.findOneAndUpdate(
+                {
+                    _id: req.user.id,
+                    role: "patient",
+                    primaryCaregiverId: null
+                },
+                {
+                    $set: {
+                        primaryCaregiverId: request.caregiverId
+                    }
+                }
+            );
+        }
+
         return res.status(200).json({
             success: true,
             message: `Request ${status} successfully`,
@@ -332,11 +369,256 @@ const getMyPatients = async (req, res) => {
         return res.status(200).json({
             success: true,
             message: "Patients retrieved successfully",
-            patients: relationships.map(item => item.patientId)
+            patients: relationships
+                .filter(item => item.patientId)
+                .map(item => ({
+                    ...item.patientId.toObject(),
+                    relationshipType: item.relationshipType
+                }))
         });
 
     } catch (error) {
         console.log("GET MY PATIENTS ERROR:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Server error"
+        });
+    }
+};
+
+// Get All Relationship Requests for Caregiver
+const getMyRequests = async (req, res) => {
+    try {
+        if (req.user.role !== "caregiver") {
+            return res.status(403).json({
+                success: false,
+                message: "Only caregivers can view their requests"
+            });
+        }
+
+        const requests = await Relationship.find({
+            caregiverId: req.user.id
+        })
+            .populate("patientId", "firstName lastName email phone")
+            .sort({ createdAt: -1 });
+
+        return res.status(200).json({
+            success: true,
+            message: "Relationship requests retrieved successfully",
+            requests
+        });
+
+    } catch (error) {
+        console.log("GET MY REQUESTS ERROR:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Server error"
+        });
+    }
+};
+
+// Get All Accepted Caregivers for Patient
+const getMyCaregivers = async (req, res) => {
+    try {
+        if (req.user.role !== "patient") {
+            return res.status(403).json({
+                success: false,
+                message: "Only patients can view their caregivers"
+            });
+        }
+
+        const patient = await User.findById(req.user.id)
+            .select("primaryCaregiverId");
+
+        if (!patient) {
+            return res.status(404).json({
+                success: false,
+                message: "Patient not found"
+            });
+        }
+
+        const relationships = await Relationship.find({
+            patientId: req.user.id,
+            status: "accepted"
+        })
+            .populate("caregiverId", "firstName lastName email phone")
+            .sort({ createdAt: 1 });
+
+        const caregivers = relationships
+            .filter(item => item.caregiverId)
+            .map(item => ({
+                ...item.caregiverId.toObject(),
+                relationshipType: item.relationshipType,
+                isPrimary: patient.primaryCaregiverId
+                    ? patient.primaryCaregiverId.toString() === item.caregiverId._id.toString()
+                    : false
+            }));
+
+        return res.status(200).json({
+            success: true,
+            message: "Caregivers retrieved successfully",
+            caregivers,
+            caregiversCount: caregivers.length,
+            primaryCaregiverId: patient.primaryCaregiverId
+        });
+
+    } catch (error) {
+        console.log("GET MY CAREGIVERS ERROR:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Server error"
+        });
+    }
+};
+
+// Set Primary Caregiver for Patient
+const setPrimaryCaregiver = async (req, res) => {
+    try {
+        if (req.user.role !== "patient") {
+            return res.status(403).json({
+                success: false,
+                message: "Only patients can select a primary caregiver"
+            });
+        }
+
+        const { caregiverId } = req.body;
+
+        if (!mongoose.Types.ObjectId.isValid(caregiverId || "")) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid caregiver ID"
+            });
+        }
+
+        // Check that this caregiver is already accepted
+        const relationship = await Relationship.findOne({
+            patientId: req.user.id,
+            caregiverId,
+            status: "accepted"
+        });
+
+        if (!relationship) {
+            return res.status(404).json({
+                success: false,
+                message: "Accepted caregiver relationship not found"
+            });
+        }
+
+        const patient = await User.findOneAndUpdate(
+            {
+                _id: req.user.id,
+                role: "patient"
+            },
+            {
+                $set: {
+                    primaryCaregiverId: caregiverId
+                }
+            },
+            {
+                returnDocument: "after"
+            }
+        );
+
+        if (!patient) {
+            return res.status(404).json({
+                success: false,
+                message: "Patient not found"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Primary caregiver updated successfully",
+            primaryCaregiverId: patient.primaryCaregiverId
+        });
+
+    } catch (error) {
+        console.log("SET PRIMARY CAREGIVER ERROR:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Server error"
+        });
+    }
+};
+
+// Remove Caregiver from Patient
+const removeCaregiver = async (req, res) => {
+    try {
+        if (req.user.role !== "patient") {
+            return res.status(403).json({
+                success: false,
+                message: "Only patients can remove caregivers"
+            });
+        }
+
+        const { caregiverId } = req.params;
+
+        if (!mongoose.Types.ObjectId.isValid(caregiverId || "")) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid caregiver ID"
+            });
+        }
+
+        const relationship = await Relationship.findOne({
+            patientId: req.user.id,
+            caregiverId,
+            status: "accepted"
+        });
+
+        if (!relationship) {
+            return res.status(404).json({
+                success: false,
+                message: "Accepted caregiver relationship not found"
+            });
+        }
+
+        await Relationship.deleteOne({
+            _id: relationship._id
+        });
+
+        const patient = await User.findById(req.user.id);
+
+        if (!patient) {
+            return res.status(404).json({
+                success: false,
+                message: "Patient not found"
+            });
+        }
+
+        let newPrimaryCaregiverId = patient.primaryCaregiverId;
+
+        // If removed caregiver was primary, select the oldest remaining accepted caregiver
+        if (
+            patient.primaryCaregiverId &&
+            patient.primaryCaregiverId.toString() === caregiverId
+        ) {
+            const nextRelationship = await Relationship.findOne({
+                patientId: req.user.id,
+                status: "accepted"
+            }).sort({ createdAt: 1 });
+
+            newPrimaryCaregiverId = nextRelationship
+                ? nextRelationship.caregiverId
+                : null;
+
+            patient.primaryCaregiverId = newPrimaryCaregiverId;
+            await patient.save();
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Caregiver removed successfully",
+            removedCaregiverId: caregiverId,
+            primaryCaregiverId: newPrimaryCaregiverId
+        });
+
+    } catch (error) {
+        console.log("REMOVE CAREGIVER ERROR:", error.message);
 
         return res.status(500).json({
             success: false,
@@ -351,5 +633,9 @@ module.exports = {
     sendRequest,
     getRequests,
     updateRequestStatus,
-    getMyPatients
+    getMyPatients,
+    getMyRequests,
+    getMyCaregivers,
+    setPrimaryCaregiver,
+    removeCaregiver
 };

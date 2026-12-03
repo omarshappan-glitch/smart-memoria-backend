@@ -33,10 +33,21 @@ const userSchema = new mongoose.Schema({
     birthdate: {
         type: Date
     },
+    age: {
+        type: Number,
+        min: 1
+    },
     role: {
         type: String,
         enum: ['patient', 'caregiver'],
         required: true
+    },
+
+    // Primary Caregiver
+    primaryCaregiverId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        default: null
     },
 
     // Pairing Code
@@ -51,6 +62,11 @@ const userSchema = new mongoose.Schema({
     pairingCodeUsed: {
         type: Boolean,
         default: false
+    },
+    pairingCodeRelationshipType: {
+        type: String,
+        enum: ['Daughter', 'Son', 'Spouse', 'Sibling', 'Grandchild', 'Friend', 'Other'],
+        default: null
     },
 
     // Forgot Password

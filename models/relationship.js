@@ -14,6 +14,12 @@ const relationshipSchema = new mongoose.Schema({
         required: true
     },
 
+    relationshipType: {
+        type: String,
+        enum: ["Daughter", "Son", "Spouse", "Sibling", "Grandchild", "Friend", "Other"],
+        default: null
+    },
+
     status: {
         type: String,
         enum: ["pending", "accepted", "rejected"],

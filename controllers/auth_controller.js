@@ -1,5 +1,6 @@
 
 const User = require("../models/user");
+const Relationship = require("../models/relationship");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 
@@ -14,6 +15,7 @@ const signup = async (req, res) => {
             password,
             gender,
             birthdate,
+            age,
             role
         } = req.body;
 
@@ -41,14 +43,38 @@ const signup = async (req, res) => {
             password: hashedPassword,
             gender,
             birthdate,
+            age,
             role
         });
 
         await newUser.save();
 
+        const token = jwt.sign(
+            {
+                id: newUser._id,
+                role: newUser.role
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: process.env.JWT_EXPIRES_IN
+            }
+        );
+
         res.status(201).json({
             success: true,
-            message: "User registered successfully"
+            message: "User registered successfully",
+            token: token,
+            user: {
+                id: newUser._id,
+                firstName: newUser.firstName,
+                lastName: newUser.lastName,
+                email: newUser.email,
+                phone: newUser.phone,
+                age: newUser.age,
+                gender: newUser.gender,
+                birthdate: newUser.birthdate,
+                role: newUser.role
+            }
         });
 
     } catch (error) {
@@ -135,7 +161,12 @@ const login = async (req, res) => {
 // Get Current User Profile
 const getMe = async (req, res) => {
     try {
-        const user = await User.findById(req.user.id).select("-password");
+        const user = await User.findById(req.user.id)
+            .select("-password")
+            .populate(
+                "primaryCaregiverId",
+                "firstName lastName email phone"
+            );
 
         if (!user) {
             return res.status(404).json({
@@ -144,10 +175,20 @@ const getMe = async (req, res) => {
             });
         }
 
+        let acceptedCaregiversCount = 0;
+
+        if (user.role === "patient") {
+            acceptedCaregiversCount = await Relationship.countDocuments({
+                patientId: user._id,
+                status: "accepted"
+            });
+        }
+
         res.status(200).json({
             success: true,
             message: "User profile retrieved successfully",
-            user
+            user,
+            acceptedCaregiversCount
         });
 
     } catch (error) {
@@ -169,7 +210,8 @@ const updateProfile = async (req, res) => {
             email,
             phone,
             gender,
-            birthdate
+            birthdate,
+            age
         } = req.body;
 
         const allowedFields = {
@@ -178,7 +220,8 @@ const updateProfile = async (req, res) => {
             email,
             phone,
             gender,
-            birthdate
+            birthdate,
+            age
         };
 
         const updates = {};
